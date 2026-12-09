@@ -1,0 +1,12 @@
+The baseline migration describes the four-table Neon RCA schema.
+
+For an empty development database, configure DATABASE_URL and run:
+    python -m alembic upgrade head
+
+The shared Neon database already has these tables. Verify its columns and
+constraints against the baseline before recording the baseline as applied:
+    python -m alembic stamp head
+
+Do not run `upgrade head` against the pre-created Neon schema; the baseline
+creates tables and is intended for an empty database. Never run downgrade
+against the shared Neon database.

@@ -1,0 +1,3 @@
+Deviation ID: DEV-2026-103 | Product: Cough Syrup 100 mL | Batch: CS-209 | Equipment: FILL-LINE-01 | Severity: Minor
+
+During packaging of Batch CS-209 on Filling Line 01 at 09:40, 14 bottles were found with misaligned batch-code labels on the primary carton before shipper packing. The line was paused, affected bottles were segregated for rework, and the label sensor bracket was tightened by the line technician. No calibration check, preventive maintenance history, or line clearance log has been reviewed yet, and it is unknown whether earlier pallets from the same shift were inspected.

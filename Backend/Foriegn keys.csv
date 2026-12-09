@@ -1,0 +1,4 @@
+"table_name","column_name","referenced_table","referenced_column","delete_rule","update_rule"
+"rca_analyses","investigation_id","investigations","id","NO ACTION","NO ACTION"
+"capa_items","investigation_id","investigations","id","NO ACTION","NO ACTION"
+"audit_logs","investigation_id","investigations","id","NO ACTION","NO ACTION"

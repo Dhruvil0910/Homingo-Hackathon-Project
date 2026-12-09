@@ -1,0 +1,24 @@
+
+html, body, #root { height: 100%; }
+html { color-scheme: light; background: #ECE8DF; }
+body { margin: 0; background: #ECE8DF; color: #1B1F1D; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+*:focus-visible { outline: 2px solid #2347C5; outline-offset: 2px; border-radius: 4px; }
+::selection { background: rgba(35, 71, 197, .2); }
+* { scrollbar-width: thin; scrollbar-color: #CFC9BA transparent; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.cx-rise { animation: rise .3s ease-out both; }
+
+@keyframes caret { 50% { opacity: 0; } }
+.cx-caret::after { content: ''; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -2px; background: #2347C5; animation: caret 1s steps(1) infinite; }
+
+/* rubber stamp thudding onto the page */
+@keyframes thud { 0% { transform: rotate(-14deg) scale(2.2); opacity: 0; } 60% { transform: rotate(-6deg) scale(.94); opacity: 1; } 100% { transform: rotate(-6deg) scale(1); opacity: 1; } }
+.cx-stamp { animation: thud .45s cubic-bezier(.2,.8,.3,1) both; }
+
+@keyframes ink-in { from { background-size: 0% 1px; } to { background-size: 100% 1px; } }
+
+.cx-paper { background: #FBFAF6; box-shadow: 0 1px 0 #fff inset, 0 0 0 1px #D9D4C7, 0 24px 48px -28px rgba(60, 50, 20, .35); }
+.cx-grain { background-image: radial-gradient(rgba(60,50,20,.035) 1px, transparent 1px); background-size: 3px 3px; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

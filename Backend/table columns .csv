@@ -1,0 +1,41 @@
+table_name,column_name,data_type,is_nullable,column_default
+audit_logs,id,uuid,NO,gen_random_uuid()
+audit_logs,investigation_id,uuid,NO,
+audit_logs,actor_name,character varying,NO,
+audit_logs,action_type,character varying,NO,
+audit_logs,before_state,jsonb,YES,
+audit_logs,after_state,jsonb,YES,
+audit_logs,created_at,timestamp with time zone,NO,now()
+capa_items,id,uuid,NO,gen_random_uuid()
+capa_items,investigation_id,uuid,NO,
+capa_items,capa_type,character varying,NO,
+capa_items,description,text,NO,
+capa_items,rationale,text,YES,
+capa_items,owner_name,character varying,YES,
+capa_items,due_date,date,YES,
+capa_items,effectiveness_criteria,text,YES,
+capa_items,is_ai_suggested,boolean,NO,FALSE
+capa_items,is_approved,boolean,NO,FALSE
+investigations,id,uuid,NO,gen_random_uuid()
+investigations,deviation_code,character varying,NO,
+investigations,title,character varying,NO,
+investigations,api_name,character varying,YES,
+investigations,batch_number,character varying,YES,
+investigations,equipment_id,character varying,YES,
+investigations,severity,character varying,YES,
+investigations,status,character varying,NO,'DRAFT'::character varying
+investigations,source_type,character varying,YES,
+investigations,raw_input_text,text,YES,
+investigations,ai_raw_output,jsonb,YES,
+investigations,reviewed_by,character varying,YES,
+investigations,approved_at,timestamp with time zone,YES,
+investigations,created_at,timestamp with time zone,NO,now()
+rca_analyses,id,uuid,NO,gen_random_uuid()
+rca_analyses,investigation_id,uuid,NO,
+rca_analyses,selected_method,character varying,YES,
+rca_analyses,five_whys,jsonb,YES,'[]'::jsonb
+rca_analyses,fishbone,jsonb,YES,'{}'::jsonb
+rca_analyses,root_causes,jsonb,YES,'[]'::jsonb
+rca_analyses,contributing_factors,jsonb,YES,'[]'::jsonb
+rca_analyses,missing_evidence,jsonb,YES,'[]'::jsonb
+rca_analyses,updated_at,timestamp with time zone,NO,now()
