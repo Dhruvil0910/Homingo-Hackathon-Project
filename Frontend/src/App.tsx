@@ -202,19 +202,54 @@ function formatAuditActor(actorName: string): string {
   return actorName
 }
 
+const INVALID_USER_INPUT_MESSAGE =
+  'Invalid user input. Please enter a clear pharmaceutical deviation, complaint, or incident description (at least a short sentence describing what happened).'
+
 const REFUSAL_PHRASES = [
+  'invalid input',
+  'invalid user input',
+  'not valid',
+  'not a valid',
   'no valid deviation',
   'no deviation event',
   'no deviation details',
+  'no deviation',
+  'not a deviation',
+  'not a pharmaceutical',
   'no factual extraction',
   'impossible to perform',
   'random characters',
+  'meaningless',
+  'nonsense',
+  'unintelligible',
   'cannot extract',
   'cannot perform',
+  'cannot analyze',
+  'unable to analyze',
+  'cannot determine',
+  'cannot identify',
+  'cannot generate',
   'insufficient information',
   'no incident details',
   'unable to perform',
+  'does not describe',
+  'does not contain',
+  'no actionable',
+  'please provide',
+  'unrelated',
 ]
+
+function validateIncidentInput(text: string): string | null {
+  const stripped = text.trim()
+  if (!stripped) {
+    return 'Paste incident or email text before running AI analysis.'
+  }
+  const alphaWords = stripped.match(/[A-Za-z]{2,}/g) ?? []
+  if (stripped.length < 10 || alphaWords.length < 2) {
+    return INVALID_USER_INPUT_MESSAGE
+  }
+  return null
+}
 
 function hasPreviewContent(result: AnalysisPreview): boolean {
   const fields = result.investigation_fields
@@ -289,33 +324,40 @@ function formatInvestigationTxt(data: InvestigationTxtInput): string {
   lines.push(
     '3. SOURCE MATERIAL',
     data.rawInputText.trim() || 'None provided.',
-    '',
-    '4. 5 WHYS ANALYSIS',
   )
-  if (data.fiveWhys.length === 0) {
-    lines.push('None recorded.')
-  } else {
-    data.fiveWhys.forEach((item, index) => {
-      lines.push(
-        `Why ${index + 1}: ${item.question.trim() || '-'}`,
-        `Answer: ${item.answer.trim() || '-'}`,
-        `Evidence Reference: ${item.evidence_ref?.trim() || 'None'}`,
-        '',
-      )
-    })
+
+  const includeFiveWhys = data.selectedMethod === 'FIVE_WHYS' || data.selectedMethod === 'BOTH'
+  const includeFishbone = data.selectedMethod === 'FISHBONE' || data.selectedMethod === 'BOTH'
+
+  if (includeFiveWhys) {
+    lines.push('', '4. 5 WHYS ANALYSIS')
+    if (data.fiveWhys.length === 0) {
+      lines.push('None recorded.')
+    } else {
+      data.fiveWhys.forEach((item, index) => {
+        lines.push(
+          `Why ${index + 1}: ${item.question.trim() || '-'}`,
+          `Answer: ${item.answer.trim() || '-'}`,
+          `Evidence Reference: ${item.evidence_ref?.trim() || 'None'}`,
+          '',
+        )
+      })
+    }
   }
 
-  lines.push('', '5. FISHBONE BREAKDOWN (6M)')
-  const fishboneEntries = Object.entries(serializeFishbone(data.fishbone))
-  if (fishboneEntries.length === 0) {
-    lines.push('None recorded.')
-  } else {
-    for (const [category, factors] of fishboneEntries) {
-      lines.push(`${category}:`)
-      if (factors.length === 0) {
-        lines.push('  - None identified')
-      } else {
-        factors.forEach((factor) => lines.push(`  - ${factor}`))
+  if (includeFishbone) {
+    lines.push('', includeFiveWhys ? '5. FISHBONE BREAKDOWN (6M)' : '4. FISHBONE BREAKDOWN (6M)')
+    const fishboneEntries = Object.entries(serializeFishbone(data.fishbone))
+    if (fishboneEntries.length === 0) {
+      lines.push('None recorded.')
+    } else {
+      for (const [category, factors] of fishboneEntries) {
+        lines.push(`${category}:`)
+        if (factors.length === 0) {
+          lines.push('  - None identified')
+        } else {
+          factors.forEach((factor) => lines.push(`  - ${factor}`))
+        }
       }
     }
   }
@@ -380,6 +422,7 @@ function downloadTextFile(filename: string, content: string) {
 }
 
 interface RcaSectionsProps {
+  selectedMethod: SelectedMethod
   fiveWhys: WhyItem[]
   onFiveWhysChange: (next: WhyItem[]) => void
   fishbone: FishboneMap
@@ -400,6 +443,7 @@ interface RcaSectionsProps {
 }
 
 function RcaAndCapaEditors({
+  selectedMethod,
   fiveWhys,
   onFiveWhysChange,
   fishbone,
@@ -457,131 +501,148 @@ function RcaAndCapaEditors({
     new Set([...STANDARD_FISHBONE_CATEGORIES, ...Object.keys(fishbone)]),
   )
 
+  const showFiveWhys = selectedMethod === 'FIVE_WHYS' || selectedMethod === 'BOTH'
+  const showFishbone = selectedMethod === 'FISHBONE' || selectedMethod === 'BOTH'
+  const sectionFourTitle =
+    selectedMethod === 'FIVE_WHYS'
+      ? '4. 5 Whys Analysis'
+      : selectedMethod === 'FISHBONE'
+        ? '4. Fishbone Analysis (6M)'
+        : '4. 5 Whys & Fishbone Analysis'
+
   return (
     <>
       <section className="dossier-section">
         <div className="section-bar">
-          <h2 className="section-kicker">4. 5 Whys &amp; Fishbone Analysis</h2>
-          <button
-            type="button"
-            className="secondary small"
-            disabled={disabled}
-            onClick={() => onFiveWhysChange([...fiveWhys, { question: '', answer: '', evidence_ref: null }])}
-          >
-            Add why
-          </button>
+          <h2 className="section-kicker">{sectionFourTitle}</h2>
+          {showFiveWhys && (
+            <button
+              type="button"
+              className="secondary small"
+              disabled={disabled}
+              onClick={() => onFiveWhysChange([...fiveWhys, { question: '', answer: '', evidence_ref: null }])}
+            >
+              Add why
+            </button>
+          )}
         </div>
-        {fiveWhys.length === 0 ? (
-          <p className="placeholder-box">No 5 Whys entries yet. Use &ldquo;Add why&rdquo; to record causal steps.</p>
-        ) : (
-          <div className="card-stack">
-            {fiveWhys.map((item, index) => (
-              <div className="why-row" key={`why-${index}`}>
-                <label>
-                  Why {index + 1}
-                  <input
+        {showFiveWhys && (
+          fiveWhys.length === 0 ? (
+            <p className="placeholder-box">No 5 Whys entries yet. Use &ldquo;Add why&rdquo; to record causal steps.</p>
+          ) : (
+            <div className="card-stack">
+              {fiveWhys.map((item, index) => (
+                <div className="why-row" key={`why-${index}`}>
+                  <label>
+                    Why {index + 1}
+                    <input
+                      disabled={disabled}
+                      value={item.question}
+                      onChange={(event) =>
+                        onFiveWhysChange(
+                          fiveWhys.map((row, i) => (i === index ? { ...row, question: event.target.value } : row)),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Answer
+                    <textarea
+                      disabled={disabled}
+                      rows={2}
+                      value={item.answer}
+                      onChange={(event) =>
+                        onFiveWhysChange(
+                          fiveWhys.map((row, i) => (i === index ? { ...row, answer: event.target.value } : row)),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Evidence reference
+                    <input
+                      disabled={disabled}
+                      value={item.evidence_ref ?? ''}
+                      onChange={(event) =>
+                        onFiveWhysChange(
+                          fiveWhys.map((row, i) =>
+                            i === index ? { ...row, evidence_ref: event.target.value || null } : row,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="danger small"
                     disabled={disabled}
-                    value={item.question}
-                    onChange={(event) =>
-                      onFiveWhysChange(
-                        fiveWhys.map((row, i) => (i === index ? { ...row, question: event.target.value } : row)),
-                      )
-                    }
-                  />
-                </label>
-                <label>
-                  Answer
-                  <textarea
-                    disabled={disabled}
-                    rows={2}
-                    value={item.answer}
-                    onChange={(event) =>
-                      onFiveWhysChange(
-                        fiveWhys.map((row, i) => (i === index ? { ...row, answer: event.target.value } : row)),
-                      )
-                    }
-                  />
-                </label>
-                <label>
-                  Evidence reference
-                  <input
-                    disabled={disabled}
-                    value={item.evidence_ref ?? ''}
-                    onChange={(event) =>
-                      onFiveWhysChange(
-                        fiveWhys.map((row, i) =>
-                          i === index ? { ...row, evidence_ref: event.target.value || null } : row,
-                        ),
-                      )
-                    }
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="danger small"
-                  disabled={disabled}
-                  onClick={() => onFiveWhysChange(fiveWhys.filter((_, i) => i !== index))}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
+                    onClick={() => onFiveWhysChange(fiveWhys.filter((_, i) => i !== index))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
         )}
 
-        <div className="fishbone-section">
-          <div className="section-bar">
-            <h3 className="subsection-title">Fishbone Breakdown (6M)</h3>
-          </div>
-          <div className="fishbone-grid">
-            {fishboneCategories.map((category) => {
-              const items = fishbone[category] ?? []
-              return (
-                <div className="fishbone-card" key={category}>
-                  <div className="fishbone-card-header">
-                    <strong>{category}</strong>
-                    <button
-                      type="button"
-                      className="secondary small"
-                      disabled={disabled}
-                      onClick={() => addFishboneFactor(category)}
-                    >
-                      + Add
-                    </button>
-                  </div>
-                  {items.length === 0 ? (
-                    <p className="muted">No factors identified.</p>
-                  ) : (
-                    <div className="fishbone-list">
-                      {items.map((factor, idx) => (
-                        <div className="fishbone-item" key={`${category}-${idx}`}>
-                          <input
-                            aria-label={`${category} factor ${idx + 1}`}
-                            disabled={disabled}
-                            value={factor}
-                            placeholder={`Enter ${category.toLowerCase()} factor…`}
-                            onChange={(event) =>
-                              updateFishboneFactor(category, idx, event.target.value)
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="icon-clear"
-                            aria-label={`Remove ${category} factor ${idx + 1}`}
-                            disabled={disabled}
-                            onClick={() => removeFishboneFactor(category, idx)}
-                          >
-                            <X className="icon-xs" />
-                          </button>
-                        </div>
-                      ))}
+        {showFishbone && (
+          <div className="fishbone-section">
+            {showFiveWhys && (
+              <div className="section-bar">
+                <h3 className="subsection-title">Fishbone Breakdown (6M)</h3>
+              </div>
+            )}
+            <div className="fishbone-grid">
+              {fishboneCategories.map((category) => {
+                const items = fishbone[category] ?? []
+                return (
+                  <div className="fishbone-card" key={category}>
+                    <div className="fishbone-card-header">
+                      <strong>{category}</strong>
+                      <button
+                        type="button"
+                        className="secondary small"
+                        disabled={disabled}
+                        onClick={() => addFishboneFactor(category)}
+                      >
+                        + Add
+                      </button>
                     </div>
-                  )}
-                </div>
-              )
-            })}
+                    {items.length === 0 ? (
+                      <p className="muted">No factors identified.</p>
+                    ) : (
+                      <div className="fishbone-list">
+                        {items.map((factor, idx) => (
+                          <div className="fishbone-item" key={`${category}-${idx}`}>
+                            <input
+                              aria-label={`${category} factor ${idx + 1}`}
+                              disabled={disabled}
+                              value={factor}
+                              placeholder={`Enter ${category.toLowerCase()} factor…`}
+                              onChange={(event) =>
+                                updateFishboneFactor(category, idx, event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="icon-clear"
+                              aria-label={`Remove ${category} factor ${idx + 1}`}
+                              disabled={disabled}
+                              onClick={() => removeFishboneFactor(category, idx)}
+                            >
+                              <X className="icon-xs" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="dossier-section">
@@ -864,6 +925,7 @@ function App() {
   const [capaDrafts, setCapaDrafts] = useState<CapaDraft[]>([])
 
   const [loadingList, setLoadingList] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [listError, setListError] = useState('')
   const [analyzingPreview, setAnalyzingPreview] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -945,9 +1007,10 @@ function App() {
     setSelected(detail)
     setRawText(detail.raw_input_text ?? '')
     const rca = detail.rca_analysis
-    setSelectedMethod(rca?.selected_method ?? 'BOTH')
-    setFiveWhys(rca?.five_whys ?? [])
-    setFishbone(normalizeFishbone(rca?.fishbone))
+    const method = rca?.selected_method ?? 'BOTH'
+    setSelectedMethod(method)
+    setFiveWhys(method === 'FISHBONE' ? [] : (rca?.five_whys ?? []))
+    setFishbone(method === 'FIVE_WHYS' ? emptyFishbone() : normalizeFishbone(rca?.fishbone))
     setRootCauses(rca?.root_causes ?? [])
     setContributingText(linesFrom(rca?.contributing_factors ?? []))
     setMissingEvidenceText(linesFrom(rca?.missing_evidence ?? []))
@@ -979,8 +1042,10 @@ function App() {
     })
     setPreviewSourceText(result.raw_input_text)
     setPreviewMethod(result.selected_method)
-    setPreviewFiveWhys(result.five_whys)
-    setPreviewFishbone(normalizeFishbone(result.fishbone))
+    setPreviewFiveWhys(result.selected_method === 'FISHBONE' ? [] : result.five_whys)
+    setPreviewFishbone(
+      result.selected_method === 'FIVE_WHYS' ? emptyFishbone() : normalizeFishbone(result.fishbone),
+    )
     setPreviewRootCauses(
       result.root_causes.map((cause) => ({
         ...cause,
@@ -1055,6 +1120,30 @@ function App() {
       return
     }
 
+    const userSnippet =
+      intakeSourceType === 'PDF' && intakePdf
+        ? `Uploaded PDF for ${methodLabel(intakeMethod)} analysis.`
+        : intakeText.trim()
+
+    if (intakeSourceType !== 'PDF') {
+      const inputError = validateIncidentInput(intakeText)
+      if (inputError) {
+        appendMessage({
+          role: 'user',
+          text: userSnippet,
+          meta: `${sourceTypeLabel(intakeSourceType)} · ${methodLabel(intakeMethod)}`,
+        })
+        setIntakeText('')
+        setError(inputError)
+        setNotice('')
+        appendMessage({
+          role: 'error',
+          text: inputError,
+        })
+        return
+      }
+    }
+
     const formData = new FormData()
     formData.append('source_type', intakeSourceType)
     formData.append('selected_method', intakeMethod)
@@ -1063,11 +1152,6 @@ function App() {
     } else {
       formData.append('raw_input_text', intakeText)
     }
-
-    const userSnippet =
-      intakeSourceType === 'PDF' && intakePdf
-        ? `Uploaded PDF for ${methodLabel(intakeMethod)} analysis.`
-        : intakeText.trim()
 
     appendMessage({
       role: 'user',
@@ -1162,7 +1246,10 @@ function App() {
       setError('Source text cannot be blank.')
       return
     }
-    if (previewFiveWhys.some((item) => !item.question.trim() || !item.answer.trim())) {
+    if (
+      previewMethod !== 'FISHBONE' &&
+      previewFiveWhys.some((item) => !item.question.trim() || !item.answer.trim())
+    ) {
       setError('Every 5 Whys row requires both a question and an answer.')
       return
     }
@@ -1187,8 +1274,8 @@ function App() {
           source_type: preview.source_type,
           raw_input_text: previewSourceText,
           selected_method: previewMethod,
-          five_whys: previewFiveWhys,
-          fishbone: serializeFishbone(previewFishbone),
+          five_whys: previewMethod === 'FISHBONE' ? [] : previewFiveWhys,
+          fishbone: previewMethod === 'FIVE_WHYS' ? {} : serializeFishbone(previewFishbone),
           root_causes: previewRootCauses.map((cause) => ({
             ...cause,
             verification_status: cause.is_ai_suggested ? 'UNVERIFIED' : cause.verification_status,
@@ -1284,8 +1371,8 @@ function App() {
           method: 'PUT',
           body: JSON.stringify({
             selected_method: selectedMethod,
-            five_whys: fiveWhys,
-            fishbone: serializeFishbone(fishbone),
+            five_whys: selectedMethod === 'FISHBONE' ? [] : fiveWhys,
+            fishbone: selectedMethod === 'FIVE_WHYS' ? {} : serializeFishbone(fishbone),
             root_causes: rootCauses,
             contributing_factors: splitLines(contributingText),
             missing_evidence: splitLines(missingEvidenceText),
@@ -1432,6 +1519,39 @@ function App() {
     }
   }
 
+  async function handleManualRefresh() {
+    if (loadingList || refreshing) return
+    setRefreshing(true)
+    setLoadingList(true)
+    setListError('')
+    setError('')
+    try {
+      const activeId = selected?.id
+      const [rows, refreshedDetail] = await Promise.all([
+        getInvestigations(),
+        activeId ? getInvestigation(activeId) : Promise.resolve(null),
+      ])
+      setInvestigations(rows)
+      if (refreshedDetail) {
+        installDetail(refreshedDetail)
+        setNotice(
+          `Refreshed ${refreshedDetail.deviation_code} and synced ${rows.length} saved investigation${rows.length === 1 ? '' : 's'}.`,
+        )
+      } else if (rows.length === 0) {
+        setNotice('Synced with server — no saved investigations yet.')
+      } else {
+        setNotice(`Synced ${rows.length} saved investigation${rows.length === 1 ? '' : 's'}.`)
+      }
+    } catch (requestError) {
+      const msg = messageFrom(requestError)
+      setListError(msg)
+      setError(msg)
+    } finally {
+      setLoadingList(false)
+      setRefreshing(false)
+    }
+  }
+
   const activeTheme = getThemeById(themeId)
 
   return (
@@ -1517,11 +1637,12 @@ function App() {
             <button
               type="button"
               className="secondary small"
-              onClick={() => void reloadList()}
-              disabled={loadingList}
+              aria-label="Refresh"
+              onClick={() => void handleManualRefresh()}
+              disabled={loadingList || refreshing}
             >
-              <RefreshCw className="icon-xs" aria-hidden />
-              Refresh
+              <RefreshCw className={refreshing ? 'icon-xs spin' : 'icon-xs'} aria-hidden />
+              {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
             {(selected || preview) && (
               <button
@@ -1690,6 +1811,7 @@ function App() {
 
             {selected.rca_analysis && (
               <RcaAndCapaEditors
+                selectedMethod={selectedMethod}
                 fiveWhys={fiveWhys}
                 onFiveWhysChange={setFiveWhys}
                 fishbone={fishbone}
@@ -1853,6 +1975,7 @@ function App() {
             </section>
 
             <RcaAndCapaEditors
+              selectedMethod={previewMethod}
               fiveWhys={previewFiveWhys}
               onFiveWhysChange={setPreviewFiveWhys}
               fishbone={previewFishbone}
@@ -1951,7 +2074,7 @@ function App() {
                   readOnly
                   rows={4}
                   value=""
-                  placeholder="AI will synthesize the deviation into an editable 5 Whys, Fishbone, and CAPA draft before saving..."
+                  placeholder={`AI will synthesize the deviation into an editable ${methodLabel(intakeMethod)} and CAPA draft before saving...`}
                 />
               </label>
             </section>
