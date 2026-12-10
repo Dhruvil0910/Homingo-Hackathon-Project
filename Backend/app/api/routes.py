@@ -296,6 +296,10 @@ def update_rca_analysis(
         session.add(analysis)
     for field_name, value in payload.model_dump().items():
         setattr(analysis, field_name, value)
+    if payload.selected_method.value == "FIVE_WHYS":
+        analysis.fishbone = {}
+    elif payload.selected_method.value == "FISHBONE":
+        analysis.five_whys = []
 
     if investigation.status is InvestigationStatus.DRAFT:
         investigation.status = InvestigationStatus.UNDER_REVIEW

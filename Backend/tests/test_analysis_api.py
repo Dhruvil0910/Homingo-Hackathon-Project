@@ -143,7 +143,7 @@ def test_preview_rejects_empty_no_deviation_n8n_response(client: TestClient) -> 
         json={
             "source_type": "TEXT",
             "selected_method": "BOTH",
-            "raw_input_text": "asdfghjkl",
+            "raw_input_text": "just random unrelated words",
         },
     )
 
@@ -452,6 +452,179 @@ def test_analysis_requires_source_text_and_selected_method_matches(
         json={"selected_method": "BOTH"},
     )
     assert response.status_code == 502
+
+
+@pytest.mark.parametrize(
+    ("selected_method", "expect_five_whys", "expect_fishbone"),
+    [
+        ("FIVE_WHYS", True, False),
+        ("FISHBONE", False, True),
+    ],
+)
+def test_preview_and_save_scope_rca_fields_to_selected_method(
+    client: TestClient,
+    actor_headers: dict[str, str],
+    selected_method: str,
+    expect_five_whys: bool,
+    expect_fishbone: bool,
+) -> None:
+    mixed_response = valid_n8n_result(deviation_code=f"DEV-{selected_method}-01")
+    mixed_response["selected_method"] = selected_method
+    install_service(StaticN8nService(mixed_response))
+
+    preview = client.post(
+        "/investigations/analysis-preview",
+        data={
+            "source_type": "TEXT",
+            "selected_method": selected_method,
+            "raw_input_text": "Dryer pressure dropped during Batch B-2026-001.",
+        },
+    )
+    assert preview.status_code == 200
+    preview_body = preview.json()
+    assert preview_body["selected_method"] == selected_method
+    assert bool(preview_body["five_whys"]) is expect_five_whys
+    assert bool(preview_body["fishbone"]) is expect_fishbone
+    assert bool(preview_body["ai_raw_output"]["five_whys"]) is True
+    assert bool(preview_body["ai_raw_output"]["fishbone"]) is True
+
+    save_payload = {
+        "deviation_code": f"DEV-{selected_method}-01",
+        "title": "Method-scoped investigation",
+        "source_type": "TEXT",
+        "raw_input_text": "Dryer pressure dropped during Batch B-2026-001.",
+        "selected_method": selected_method,
+        "five_whys": mixed_response["five_whys"],
+        "fishbone": mixed_response["fishbone"],
+        "root_causes": preview_body["root_causes"],
+        "contributing_factors": preview_body["contributing_factors"],
+        "missing_evidence": preview_body["missing_evidence"],
+        "capa_items": [],
+        "ai_raw_output": preview_body["ai_raw_output"],
+    }
+    saved = client.post(
+        "/investigations/reviewed",
+        json=save_payload,
+        headers=actor_headers,
+    )
+    assert saved.status_code == 201
+    saved_body = saved.json()
+    assert bool(saved_body["rca_analysis"]["five_whys"]) is expect_five_whys
+    assert bool(saved_body["rca_analysis"]["fishbone"]) is expect_fishbone
+
+    updated = client.put(
+        f"/investigations/{saved_body['id']}/analysis",
+        json={
+            "selected_method": selected_method,
+            "five_whys": mixed_response["five_whys"],
+            "fishbone": mixed_response["fishbone"],
+            "root_causes": preview_body["root_causes"],
+            "contributing_factors": preview_body["contributing_factors"],
+            "missing_evidence": preview_body["missing_evidence"],
+        },
+        headers=actor_headers,
+    )
+    assert updated.status_code == 200
+    updated_body = updated.json()
+    assert bool(updated_body["rca_analysis"]["five_whys"]) is expect_five_whys
+    assert bool(updated_body["rca_analysis"]["fishbone"]) is expect_fishbone
+
+
+def test_analyze_existing_investigation_scopes_rca_fields_to_selected_method(
+    client: TestClient,
+    actor_headers: dict[str, str],
+) -> None:
+    created = create_investigation(
+        client,
+        actor_headers,
+        deviation_code="DEV-ANALYZE-FB-01",
+    )
+    mixed_response = valid_n8n_result(deviation_code="DEV-ANALYZE-FB-01")
+    mixed_response["selected_method"] = "FISHBONE"
+    install_service(StaticN8nService(mixed_response))
+
+    response = client.post(
+        f"/investigations/{created['id']}/analyze",
+        json={"selected_method": "FISHBONE"},
+        headers=actor_headers,
+    )
+    assert response.status_code == 200
+    detail = client.get(f"/investigations/{created['id']}").json()
+    assert detail["rca_analysis"]["selected_method"] == "FISHBONE"
+    assert detail["rca_analysis"]["five_whys"] == []
+    assert detail["rca_analysis"]["fishbone"] == mixed_response["fishbone"]
+    assert bool(detail["ai_raw_output"]["five_whys"]) is True
+
+
+@pytest.mark.parametrize(
+    "bad_input",
+    ["asdf", "1234567890", "!@#$%^&*()", "hi", "asdfghjkl"],
+)
+def test_preview_rejects_invalid_user_input_before_calling_n8n(
+    client: TestClient,
+    bad_input: str,
+) -> None:
+    service = StaticN8nService(AnalysisServiceError("Sorry, Server is not reachable. Please Try again later!"))
+    install_service(service)
+
+    response = client.post(
+        "/investigations/analysis-preview",
+        data={
+            "source_type": "TEXT",
+            "selected_method": "BOTH",
+            "raw_input_text": bad_input,
+        },
+    )
+    assert response.status_code == 422
+    assert "Invalid user input" in response.json()["detail"]
+    assert service.payloads == []
+
+
+def test_preview_surfaces_n8n_422_and_json_502_as_invalid_input_instead_of_unreachable(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    app.dependency_overrides.pop(get_analysis_service, None)
+    monkeypatch.setattr(settings, "n8n_webhook_url", "https://n8n.example/webhook/test")
+
+    req = httpx.Request("POST", "https://n8n.example/webhook/test")
+    resp_400 = httpx.Response(
+        400,
+        request=req,
+        json={"message": "Invalid user input: please describe a deviation."},
+    )
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_400)
+
+    r1 = client.post(
+        "/investigations/analysis-preview",
+        json={
+            "source_type": "TEXT",
+            "selected_method": "BOTH",
+            "raw_input_text": "Hello how are you doing today?",
+        },
+    )
+    assert r1.status_code == 422
+    assert "Invalid user input" in r1.json()["detail"]
+
+    resp_502_json = httpx.Response(
+        502,
+        request=req,
+        json={"message": "No deviation event could be parsed from input."},
+    )
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_502_json)
+
+    r2 = client.post(
+        "/investigations/analysis-preview",
+        json={
+            "source_type": "TEXT",
+            "selected_method": "BOTH",
+            "raw_input_text": "Hello how are you doing today?",
+        },
+    )
+    assert r2.status_code == 422
+    assert "No deviation event" in r2.json()["detail"]
 
 
 @pytest.fixture(autouse=True)

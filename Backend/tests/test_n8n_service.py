@@ -133,6 +133,32 @@ def test_service_reports_friendly_message_when_webhook_is_unreachable(
         N8nAnalysisService().analyze({})
 
 
+def test_service_raises_input_error_for_4xx_refusal_and_preserves_stream_interrupt_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.analysis.service import AnalysisInputError
+
+    monkeypatch.setattr(settings, "n8n_webhook_url", "https://n8n.example/webhook/test")
+    req = httpx.Request("POST", "https://n8n.example/webhook/test")
+
+    resp_422 = httpx.Response(422, request=req, json={"detail": "Invalid user input supplied."})
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_422)
+    with pytest.raises(AnalysisInputError, match="Invalid user input"):
+        N8nAnalysisService().analyze({})
+
+    resp_200_refusal = FakeResponse({"analysis_summary": "Invalid input: no deviation present."})
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_200_refusal)
+    with pytest.raises(AnalysisInputError, match="Invalid input"):
+        N8nAnalysisService().analyze({})
+
+    def raise_protocol_error(*args: Any, **kwargs: Any) -> FakeResponse:
+        raise httpx.RemoteProtocolError("peer closed connection", request=req)
+
+    monkeypatch.setattr("app.analysis.service.httpx.post", raise_protocol_error)
+    with pytest.raises(AnalysisServiceError, match="interrupted"):
+        N8nAnalysisService().analyze({})
+
+
 def test_service_reports_friendly_message_on_502_503_504_from_webhook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -146,4 +172,30 @@ def test_service_reports_friendly_message_on_502_503_504_from_webhook(
         AnalysisServiceError,
         match="Sorry, Server is not reachable. Please Try again later!",
     ):
+        N8nAnalysisService().analyze({})
+
+
+def test_service_raises_input_error_for_4xx_refusal_and_preserves_stream_interrupt_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.analysis.service import AnalysisInputError
+
+    monkeypatch.setattr(settings, "n8n_webhook_url", "https://n8n.example/webhook/test")
+    req = httpx.Request("POST", "https://n8n.example/webhook/test")
+
+    resp_422 = httpx.Response(422, request=req, json={"detail": "Invalid user input supplied."})
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_422)
+    with pytest.raises(AnalysisInputError, match="Invalid user input"):
+        N8nAnalysisService().analyze({})
+
+    resp_200_refusal = FakeResponse({"analysis_summary": "Invalid input: no deviation present."})
+    monkeypatch.setattr("app.analysis.service.httpx.post", lambda *args, **kwargs: resp_200_refusal)
+    with pytest.raises(AnalysisInputError, match="Invalid input"):
+        N8nAnalysisService().analyze({})
+
+    def raise_protocol_error(*args: Any, **kwargs: Any) -> FakeResponse:
+        raise httpx.RemoteProtocolError("peer closed connection", request=req)
+
+    monkeypatch.setattr("app.analysis.service.httpx.post", raise_protocol_error)
+    with pytest.raises(AnalysisServiceError, match="interrupted"):
         N8nAnalysisService().analyze({})

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,6 +15,65 @@ from app.api.schemas import (
     SelectedMethod,
     WhyItem,
 )
+
+INVALID_USER_INPUT_MESSAGE = (
+    "Invalid user input. Please enter a clear pharmaceutical deviation, "
+    "complaint, or incident description (at least a short sentence describing what happened)."
+)
+
+_ALPHA_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+
+REFUSAL_PHRASES = (
+    "invalid input",
+    "invalid user input",
+    "not valid",
+    "not a valid",
+    "no valid deviation",
+    "no deviation event",
+    "no deviation details",
+    "no deviation",
+    "not a deviation",
+    "not a pharmaceutical",
+    "no factual extraction",
+    "impossible to perform",
+    "random characters",
+    "meaningless",
+    "nonsense",
+    "unintelligible",
+    "cannot extract",
+    "cannot perform",
+    "cannot analyze",
+    "unable to analyze",
+    "cannot determine",
+    "cannot identify",
+    "cannot generate",
+    "insufficient information",
+    "no incident details",
+    "unable to perform",
+    "does not describe",
+    "does not contain",
+    "no actionable",
+    "please provide",
+    "unrelated",
+)
+
+
+def validate_incident_source_text(text: str) -> str | None:
+    """Return an error detail if typed/pasted incident text is clearly invalid input."""
+    stripped = text.strip()
+    if not stripped:
+        return "Enter incident or email text before running analysis."
+    alpha_words = _ALPHA_WORD_RE.findall(stripped)
+    if len(stripped) < 10 or len(alpha_words) < 2:
+        return INVALID_USER_INPUT_MESSAGE
+    return None
+
+
+def looks_like_refusal_message(text: str | None) -> bool:
+    if not text:
+        return False
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in REFUSAL_PHRASES)
 
 _WRAPPER_KEYS = ("output", "data", "result", "response", "json", "body")
 

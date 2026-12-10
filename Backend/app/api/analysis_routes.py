@@ -12,8 +12,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.analysis.contracts import N8nAnalysisResponse, adapt_n8n_response_payload
+from app.analysis.contracts import (
+    N8nAnalysisResponse,
+    adapt_n8n_response_payload,
+    looks_like_refusal_message,
+    validate_incident_source_text,
+)
 from app.analysis.service import (
+    AnalysisInputError,
     AnalysisService,
     AnalysisServiceError,
     AnalysisUnavailableError,
@@ -49,6 +55,19 @@ from app.models import (
 
 
 router = APIRouter(prefix="/investigations", tags=["analysis"])
+
+
+def method_scoped_rca_fields(
+    selected_method: SelectedMethod,
+    five_whys: Any,
+    fishbone: Any,
+) -> tuple[Any, Any]:
+    """Ensure only the selected RCA methodology's structures are populated."""
+    if selected_method is SelectedMethod.FIVE_WHYS:
+        return five_whys, {}
+    if selected_method is SelectedMethod.FISHBONE:
+        return [], fishbone
+    return five_whys, fishbone
 
 
 def input_fingerprint(payload: dict[str, Any]) -> str:
@@ -118,21 +137,6 @@ def build_n8n_request_payload(
     }
 
 
-_REFUSAL_PHRASES = (
-    "no valid deviation",
-    "no deviation event",
-    "no deviation details",
-    "no factual extraction",
-    "impossible to perform",
-    "random characters",
-    "cannot extract",
-    "cannot perform",
-    "insufficient information",
-    "no incident details",
-    "unable to perform",
-)
-
-
 def has_actionable_rca_content(result: N8nAnalysisResponse) -> bool:
     fields = result.investigation_fields
     has_fields = any(
@@ -146,8 +150,7 @@ def has_actionable_rca_content(result: N8nAnalysisResponse) -> bool:
             "severity",
         )
     )
-    summary_lower = result.analysis_summary.lower()
-    if not has_fields and any(phrase in summary_lower for phrase in _REFUSAL_PHRASES):
+    if not has_fields and looks_like_refusal_message(result.analysis_summary):
         return False
 
     has_fishbone = any(
@@ -179,6 +182,11 @@ def invoke_n8n_analysis(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(error)
             or "Analysis is unavailable because N8N_WEBHOOK_URL is not configured.",
+        ) from error
+    except AnalysisInputError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
         ) from error
     except (AnalysisServiceError, ValidationError, ValueError) as error:
         detail = (
@@ -232,6 +240,9 @@ async def _parse_preview_input(
                 status_code=413,
                 detail="Incident text exceeds the configured character limit.",
             )
+        input_error = validate_incident_source_text(parsed.raw_input_text)
+        if input_error:
+            raise HTTPException(status_code=422, detail=input_error)
         return parsed.source_type, parsed.selected_method, parsed.raw_input_text
 
     if (
@@ -288,16 +299,14 @@ async def _parse_preview_input(
                 detail="Enter incident or email text before running analysis.",
             )
         source_text = sanitize_text(raw_text).strip()
-        if not source_text:
-            raise HTTPException(
-                status_code=422,
-                detail="Enter incident or email text before running analysis.",
-            )
         if len(source_text) > settings.max_incident_text_chars:
             raise HTTPException(
                 status_code=413,
                 detail="Incident text exceeds the configured character limit.",
             )
+        input_error = validate_incident_source_text(source_text)
+        if input_error:
+            raise HTTPException(status_code=422, detail=input_error)
         return source_type, selected_method, source_text
 
     raise HTTPException(
@@ -324,14 +333,19 @@ async def preview_analysis(
         selected_method,
     )
     result_data = result.model_dump(mode="json")
+    scoped_five_whys, scoped_fishbone = method_scoped_rca_fields(
+        result.selected_method,
+        result.five_whys,
+        result.fishbone,
+    )
     return AnalysisPreviewResponse(
         source_type=source_type,
         raw_input_text=source_text,
         investigation_fields=result.investigation_fields,
         selected_method=result.selected_method,
         analysis_summary=result.analysis_summary,
-        five_whys=result.five_whys,
-        fishbone=result.fishbone,
+        five_whys=scoped_five_whys,
+        fishbone=scoped_fishbone,
         root_causes=result.root_causes,
         contributing_factors=result.contributing_factors,
         missing_evidence=result.missing_evidence,
@@ -376,6 +390,13 @@ def save_reviewed_investigation(
                 "missing_evidence",
             },
         )
+        scoped_whys, scoped_fishbone = method_scoped_rca_fields(
+            payload.selected_method,
+            analysis_data["five_whys"],
+            analysis_data["fishbone"],
+        )
+        analysis_data["five_whys"] = scoped_whys
+        analysis_data["fishbone"] = scoped_fishbone
         analysis = RcaAnalysis(
             investigation_id=investigation.id,
             selected_method=payload.selected_method,
@@ -442,6 +463,10 @@ def analyze_investigation(
             status_code=422,
             detail="Add source text or upload a PDF before running the analysis.",
         )
+    if investigation.source_type is not SourceType.PDF:
+        input_error = validate_incident_source_text(investigation.raw_input_text)
+        if input_error:
+            raise HTTPException(status_code=422, detail=input_error)
 
     input_payload = build_n8n_request_payload(
         raw_input_text=investigation.raw_input_text,
@@ -487,20 +512,17 @@ def analyze_investigation(
         analysis = RcaAnalysis(investigation_id=current.id)
         session.add(analysis)
     result_data = result.model_dump(mode="json")
-    for field_name in (
-        "selected_method",
-        "five_whys",
-        "fishbone",
-        "root_causes",
-        "contributing_factors",
-        "missing_evidence",
-    ):
-        value = (
-            getattr(result, field_name)
-            if field_name == "selected_method"
-            else result_data[field_name]
-        )
-        setattr(analysis, field_name, value)
+    scoped_whys, scoped_fishbone = method_scoped_rca_fields(
+        result.selected_method,
+        result_data["five_whys"],
+        result_data["fishbone"],
+    )
+    analysis.selected_method = result.selected_method
+    analysis.five_whys = scoped_whys
+    analysis.fishbone = scoped_fishbone
+    analysis.root_causes = result_data["root_causes"]
+    analysis.contributing_factors = result_data["contributing_factors"]
+    analysis.missing_evidence = result_data["missing_evidence"]
 
     session.execute(
         delete(CapaItem).where(
